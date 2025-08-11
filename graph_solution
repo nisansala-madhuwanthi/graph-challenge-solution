@@ -1,0 +1,143 @@
+#!/usr/bin/env python3
+"""
+graph_solution - CLI for the Graph Processing Challenge.
+
+Usage:
+    ./graph_solution path/to/graph.csv
+"""
+import sys
+import csv
+import subprocess
+from collections import deque
+
+# try to import numpy, install automatically if missing
+try:
+    import numpy as np
+except Exception:
+    subprocess.check_call([sys.executable, "-m", "pip", "install", "numpy"])
+    import numpy as np
+
+
+def parse_edges(path):
+    """Parse CSV edges and return list of (src, dst) and set of nodes."""
+    edges = []
+    nodes = set()
+    with open(path, newline='', encoding='utf-8') as f:
+        reader = csv.reader(f)
+        for row in reader:
+            if not row:
+                continue
+            if len(row) < 2:
+                continue
+            try:
+                s = int(row[0].strip())
+                t = int(row[1].strip())
+            except ValueError:
+                continue
+            edges.append((s, t))
+            nodes.add(s)
+            nodes.add(t)
+    return edges, nodes
+
+
+def build_graph(edges, nodes):
+    """Map node IDs to indices [0..N-1], build adjacency lists and degree arrays."""
+    nodes_sorted = sorted(nodes)
+    node_to_idx = {node: i for i, node in enumerate(nodes_sorted)}
+    N = len(nodes_sorted)
+    out_adj = [[] for _ in range(N)]
+    indeg = [0] * N
+    outdeg = [0] * N
+
+    for s, t in edges:
+        si = node_to_idx[s]
+        ti = node_to_idx[t]
+        out_adj[si].append(ti)
+        outdeg[si] += 1
+        indeg[ti] += 1
+
+    return nodes_sorted, node_to_idx, out_adj, indeg, outdeg
+
+
+def is_dag_kahn(indeg_orig, out_adj):
+    """Return True if DAG using Kahn's algorithm."""
+    indeg = indeg_orig[:]  # copy, since we'll mutate
+    N = len(indeg)
+    q = deque([i for i in range(N) if indeg[i] == 0])
+    removed = 0
+    while q:
+        u = q.popleft()
+        removed += 1
+        for v in out_adj[u]:
+            indeg[v] -= 1
+            if indeg[v] == 0:
+                q.append(v)
+    return removed == N
+
+
+def pagerank_sparse(out_adj, outdeg, d=0.85, iterations=20):
+    """
+    Sparse PageRank implementation without building a dense NxN matrix.
+
+    Arguments:
+    - out_adj: adjacency list (list of lists)
+    - outdeg: list of outdegrees
+    - d: damping factor
+    - iterations: number of iterations
+
+    Returns:
+    - pr: numpy array with PageRank scores
+    """
+    N = len(out_adj)
+    pr = np.full(N, 1.0 / N, dtype=float)
+    for _ in range(iterations):
+        pr_new = np.zeros(N, dtype=float)
+        dangling_sum = 0.0
+        for i in range(N):
+            if outdeg[i] == 0:
+                dangling_sum += pr[i]
+            else:
+                val = pr[i] / outdeg[i]
+                for j in out_adj[i]:
+                    pr_new[j] += val
+        dangling_contrib = dangling_sum / N
+        pr_new = d * pr_new + d * dangling_contrib + (1 - d) / N
+        pr = pr_new
+    return pr
+
+
+def main(argv):
+    if len(argv) != 2:
+        print("Usage: ./graph_solution path/to/graph.csv", file=sys.stderr)
+        sys.exit(1)
+    path = argv[1]
+
+    edges, nodes = parse_edges(path)
+    if len(nodes) == 0:
+        print("is_dag: true")
+        print("max_in_degree: 0")
+        print("max_out_degree: 0")
+        print("pr_max: 0.000000")
+        print("pr_min: 0.000000")
+        return
+
+    nodes_sorted, node_to_idx, out_adj, indeg, outdeg = build_graph(edges, nodes)
+
+    max_in_degree = max(indeg) if indeg else 0
+    max_out_degree = max(outdeg) if outdeg else 0
+
+    dag = is_dag_kahn(indeg, out_adj)
+
+    pr = pagerank_sparse(out_adj, outdeg, d=0.85, iterations=20)
+    pr_max = float(np.max(pr)) if pr.size else 0.0
+    pr_min = float(np.min(pr)) if pr.size else 0.0
+
+    print(f"is_dag: {str(dag).lower()}")
+    print(f"max_in_degree: {int(max_in_degree)}")
+    print(f"max_out_degree: {int(max_out_degree)}")
+    print(f"pr_max: {pr_max:.6f}")
+    print(f"pr_min: {pr_min:.6f}")
+
+
+if __name__ == "__main__":
+    main(sys.argv)
